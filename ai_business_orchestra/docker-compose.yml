@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  # Main application
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - MONGODB_URL=mongodb://mongo:27017
+      - NEO4J_URL=bolt://neo4j:7687
+    depends_on:
+      - redis
+      - mongo
+      - neo4j
+    volumes:
+      - ./app:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Task queue worker
+  worker:
+    build: .
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - MONGODB_URL=mongodb://mongo:27017
+      - NEO4J_URL=bolt://neo4j:7687
+    depends_on:
+      - redis
+      - mongo
+      - neo4j
+    volumes:
+      - ./app:/app
+    command: celery -A app.tasks worker --loglevel=info
+
+  # Task scheduler
+  scheduler:
+    build: .
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - MONGODB_URL=mongodb://mongo:27017
+      - NEO4J_URL=bolt://neo4j:7687
+    depends_on:
+      - redis
+      - mongo
+      - neo4j
+    volumes:
+      - ./app:/app
+    command: celery -A app.tasks beat --loglevel=info
+
+  # Redis for message queue and caching
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  # MongoDB for document storage
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - mongo_data:/data/db
+
+  # Neo4j for graph database
+  neo4j:
+    image: neo4j:5
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/password
+      - NEO4J_PLUGINS=["apoc"]
+    volumes:
+      - neo4j_data:/data
+
+  # Monitoring with Prometheus
+  prometheus:
+    image: prom/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+
+  # Grafana for dashboards
+  grafana:
+    image: grafana/grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+  # Frontend application
+  frontend:
+    build: ./frontend
+    ports:
+      - "3001:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    volumes:
+      - ./frontend/src:/app/src
+
+volumes:
+  redis_data:
+  mongo_data:
+  neo4j_data:
+  prometheus_data:
+  grafana_data:
